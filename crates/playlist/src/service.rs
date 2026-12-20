@@ -1539,9 +1539,15 @@ fn default_name(source: &str, kind: SourceKind, track_count: usize) -> String {
                 format!("{host}/{tail}")
             }
         }
-        SourceKind::File => std::path::Path::new(source.trim())
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
+        // Split on both separators: a Windows-style path pasted into the WebUI
+        // must still give a clean name when the core runs on Linux.
+        SourceKind::File => source
+            .trim()
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
             .unwrap_or_else(|| "track list".into()),
         SourceKind::Text => {
             let first = source
