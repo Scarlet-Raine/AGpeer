@@ -100,6 +100,40 @@ through the normal torrent backend like any other caller-supplied source.
   per-request timeout (the overall search is capped by `timeout_secs`); they
   never execute content, only extract magnet links.
 
+## Playlist downloads
+
+Playlist downloads (`crates/playlist`) turn a wanted track list into matched
+Soulseek transfers. They add one execution surface and one new outbound call
+type, both bounded:
+
+- **Link sources run a user-configured command, never a bundle.** The default is
+  `yt-dlp` in metadata-only mode; clearing `playlist.resolver_command` disables
+  link sources entirely (pasted lists and files keep working). Arg 0 is the
+  program, `{url}` is substituted verbatim, and **no shell is used**, so nothing
+  in a URL is interpreted. Each invocation is bounded by
+  `resolver_timeout_secs` and its output is capped at 64 MB.
+- **No media is fetched by the resolver.** The command prints a track list
+  (JSON, NDJSON, or plain lines); the audio always comes from Soulseek through
+  the normal transfer backend.
+- **Spotify links are listed from a public page, without credentials.** Only
+  `open.spotify.com/embed/<kind>/<id>` is requested (HTTPS, public entities),
+  and only the listed artist/title/duration are kept. No Spotify account,
+  token, cookie or session is used, and no audio or preview file is fetched;
+  private playlists simply fail with a typed error.
+- **Logs never contain the full source.** Only scheme/host/path reach a log
+  line; query strings and fragments (which can carry tokens) are stripped.
+- **Nothing is deleted.** Stopping a playlist leaves in-flight downloads alone;
+  deleting a playlist removes the job record only. Files are removed only
+  through the explicit transfer API.
+- **Paths stay in configured roots.** Downloads stage in the configured
+  destination (absolute paths only), and folder names derived from source
+  metadata are sanitized against separators, traversal, and control characters.
+- **Traffic is capped.** `concurrent_downloads` bounds both per-job and global
+  in-flight tracks, so a playlist cannot flood the Soulseek network. A peer that
+  stops making progress is cancelled after `peer_timeout_secs` (partial data
+  dropped) instead of being held open, and `max_peer_retries` bounds how many
+  peers one track can occupy.
+
 ## Audit
 
 All significant actions (executable launch, destructive deletion, settings

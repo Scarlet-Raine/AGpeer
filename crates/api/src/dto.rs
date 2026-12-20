@@ -54,6 +54,7 @@ pub struct ApiErrorBody {
     pub message: String,
 }
 
+#[derive(Debug)]
 pub struct ApiErrorResponse(pub StatusCode, pub ApiError);
 
 impl IntoResponse for ApiErrorResponse {
@@ -65,16 +66,22 @@ impl IntoResponse for ApiErrorResponse {
 pub fn err_to_response(e: agpeer_common::Error) -> ApiErrorResponse {
     let status = match &e {
         agpeer_common::Error::BackendUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+        // The peer, not us: a bad gateway, not a broken service.
+        agpeer_common::Error::PeerUnavailable(_) => StatusCode::BAD_GATEWAY,
         agpeer_common::Error::AuthenticationFailed => StatusCode::UNAUTHORIZED,
         agpeer_common::Error::InvalidSource | agpeer_common::Error::UnsafePath => {
             StatusCode::BAD_REQUEST
         }
+        // A source that could not be turned into tracks is the caller's input
+        // problem (bad link, unusable list, resolver missing/failed).
+        agpeer_common::Error::ResolverFailed(_) => StatusCode::UNPROCESSABLE_ENTITY,
         agpeer_common::Error::SearchExpired | agpeer_common::Error::ResultExpired => {
             StatusCode::GONE
         }
         agpeer_common::Error::TransferNotFound
         | agpeer_common::Error::SearchNotFound
         | agpeer_common::Error::ResultNotFound
+        | agpeer_common::Error::PlaylistNotFound
         | agpeer_common::Error::NotFound => StatusCode::NOT_FOUND,
         agpeer_common::Error::PermissionDenied | agpeer_common::Error::ProcessLaunchDenied => {
             StatusCode::FORBIDDEN
@@ -103,6 +110,22 @@ mod tests {
         assert_eq!(
             err_to_response(agpeer_common::Error::BackendUnavailable).0,
             StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+
+    #[test]
+    fn resolver_failures_map_to_422() {
+        assert_eq!(
+            err_to_response(agpeer_common::Error::ResolverFailed("bad link".into())).0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    #[test]
+    fn playlist_not_found_maps_to_404() {
+        assert_eq!(
+            err_to_response(agpeer_common::Error::PlaylistNotFound).0,
+            StatusCode::NOT_FOUND
         );
     }
 

@@ -322,6 +322,49 @@ async fn run_serve(config_override: Option<PathBuf>) -> Result<(), String> {
         _ => {}
     }
 
+    // Playlist downloads (link / pasted list / file -> matched Soulseek
+    // transfers).
+    //
+    // The service is installed before the Soulseek supervisor starts, so the
+    // first successful connection wires its backends in. `playlist.enabled` and
+    // the whole filter set are runtime settings, re-read on every playlist
+    // request, so the WebUI retunes them without a restart.
+    {
+        let store = agpeer_storage::SettingsStore::new(&state.db);
+        if let Err(e) = agpeer_core::playlist::seed_settings(&store, &config.playlist).await {
+            tracing::warn!("could not seed playlist settings: {e}");
+        }
+        let playlist_settings = agpeer_core::effective_settings(&store, &config.playlist).await;
+        let service = agpeer_playlist::PlaylistService::new(
+            Arc::new(agpeer_storage::PlaylistStore::new(state.db.clone())),
+            Arc::new(agpeer_core::PlaylistEvents::new(state.bus.clone())),
+            agpeer_playlist::ServiceLimits {
+                resolver: playlist_settings.resolver.clone(),
+                max_concurrent: playlist_settings.options.concurrent_downloads,
+                poll_interval_secs: 3,
+            },
+        );
+        // A Soulseek client may already be registered, or connect moments from
+        // now; both paths hand the same backends to the service.
+        service.set_backends(
+            state.search_backend(Backend::Soulseek),
+            state.transfer_backend(Backend::Soulseek),
+        );
+        match service.reconcile().await {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(
+                "{count} playlist job(s) were interrupted by the last shutdown; start them to resume"
+            ),
+            Err(e) => tracing::warn!("playlist reconciliation failed: {e}"),
+        }
+        state.set_playlists(service);
+        tracing::info!(
+            enabled = playlist_settings.enabled,
+            format = ?playlist_settings.options.normalized_format(),
+            "playlist downloads registered"
+        );
+    }
+
     if config.torrent.enabled {
         let tcfg = agpeer_torrent::TorrentConfig {
             download_root: config.torrent.download_root.clone(),
@@ -401,7 +444,12 @@ async fn run_serve(config_override: Option<PathBuf>) -> Result<(), String> {
                         Ok(backend) => {
                             let backend = Arc::new(backend);
                             state2.register_transfer_backend(Backend::Soulseek, backend.clone());
-                            state2.register_search_backend(Backend::Soulseek, backend);
+                            state2.register_search_backend(Backend::Soulseek, backend.clone());
+                            // Playlist jobs always drive the client that is
+                            // connected right now (credentials are editable).
+                            if let Some(playlists) = state2.playlists() {
+                                playlists.set_backends(Some(backend.clone()), Some(backend));
+                            }
                             tracing::info!("soulseek backend registered (native client)");
                         }
                         Err(e) => {

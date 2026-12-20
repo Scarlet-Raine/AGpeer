@@ -1,4 +1,4 @@
-import type { Backend, StatusResponse, Transfer, BackendStatus, AddTransferRequest, AddTransferResponse, TransferFile, SearchResult } from "./types";
+import type { Backend, StatusResponse, Transfer, BackendStatus, AddTransferRequest, AddTransferResponse, TransferFile, SearchResult, Playlist, PlaylistPreview, IgnoredPeer } from "./types";
 
 /**
  * API base URL for the UI.
@@ -210,6 +210,84 @@ export const downloadResult = (searchId: string, resultId: string) =>
     method: "POST",
     body: JSON.stringify({}),
   });
+
+/** Per-request playlist filter overrides. Omitted fields keep the server default. */
+export interface PlaylistOptionsUpdate {
+  format?: string;
+  format_strict?: boolean;
+  length_tolerance_secs?: number;
+  concurrent_downloads?: number;
+  search_timeout_secs?: number;
+  min_score?: number;
+  title_scrub_regex?: string;
+  destination?: string;
+  max_peer_retries?: number;
+}
+
+export interface CreatePlaylistRequest {
+  source: string;
+  kind?: string | null;
+  name?: string | null;
+  start?: boolean;
+  options?: PlaylistOptionsUpdate | null;
+}
+
+/** Playlist jobs with their tracks, most recently updated first. */
+export const listPlaylists = () => request<Playlist[]>("/api/v1/playlists");
+
+export const getPlaylist = (id: string) => request<Playlist>(`/api/v1/playlists/${id}`);
+
+/** Dry run: resolve a source (link, pasted list or list file) and persist nothing. */
+export const previewPlaylist = (
+  source: string,
+  kind?: string | null,
+  options?: PlaylistOptionsUpdate | null,
+) =>
+  request<PlaylistPreview>("/api/v1/playlists/preview", {
+    method: "POST",
+    body: JSON.stringify({ source, kind: kind ?? null, options: options ?? null }),
+  });
+
+export const createPlaylist = (req: CreatePlaylistRequest) =>
+  request<Playlist>("/api/v1/playlists", { method: "POST", body: JSON.stringify(req) });
+
+export const startPlaylist = (id: string) =>
+  request<Playlist>(`/api/v1/playlists/${id}/start`, { method: "POST" });
+
+/** Stops scheduling; downloads already in flight are left running. */
+export const stopPlaylist = (id: string) =>
+  request<Playlist>(`/api/v1/playlists/${id}/stop`, { method: "POST" });
+
+/** How a retry treats the job's format filter. */
+export type RetryMode = "strict" | "highest";
+
+/**
+ * Requeue failed tracks (all of them, or just `trackIndex`) and start.
+ *
+ * `mode: "strict"` (the default, and what an omitted mode means) keeps the
+ * configured format. `mode: "highest"` drops it for the retried tracks and
+ * takes the best-quality file the network offers — lossless first, then the
+ * highest bitrate — whatever its extension.
+ */
+export const retryPlaylist = (id: string, trackIndex?: number, mode?: RetryMode) =>
+  request<Playlist>(`/api/v1/playlists/${id}/retry`, {
+    method: "POST",
+    body: JSON.stringify({
+      ...(trackIndex === undefined ? {} : { track_index: trackIndex }),
+      ...(mode === undefined || mode === "strict" ? {} : { mode }),
+    }),
+  });
+
+/** Remove the job record; downloaded files are never deleted. */
+export const deletePlaylist = (id: string) =>
+  request<{ message: string }>(`/api/v1/playlists/${id}`, { method: "DELETE" });
+
+/** Peers agpeer is currently skipping because they kept failing. */
+export const listPeerTimeouts = () => request<IgnoredPeer[]>("/api/v1/playlists/peers");
+
+/** Forget every peer timeout, so all peers are eligible again. */
+export const clearPeerTimeouts = () =>
+  request<{ message: string }>("/api/v1/playlists/peers", { method: "DELETE" });
 
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || bytes <= 0) return "—";

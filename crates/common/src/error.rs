@@ -65,6 +65,15 @@ pub enum Error {
     #[error("search not found")]
     SearchNotFound,
 
+    /// The requested playlist does not exist.
+    #[error("playlist not found")]
+    PlaylistNotFound,
+
+    /// A playlist source could not be turned into a track list (bad link,
+    /// missing resolver command, resolver failure, empty list).
+    #[error("resolver failed: {0}")]
+    ResolverFailed(String),
+
     /// The requested result does not exist.
     #[error("result not found")]
     ResultNotFound,
@@ -114,6 +123,15 @@ pub enum Error {
     #[error("database error: {0}")]
     Database(String),
 
+    /// A *peer* could not be reached: the download source (a Soulseek user)
+    /// has no address the server will give us, or refuses the connection
+    /// outright. Deliberately distinct from [`Error::BackendUnavailable`],
+    /// which means our own client is down: an agent (and the playlist retry
+    /// logic) has to be able to tell "that uploader is offline" from "agpeer
+    /// is broken", and the message is caller-facing, not internal detail.
+    #[error("{0}")]
+    PeerUnavailable(String),
+
     /// The backend rejected the operation.
     #[error("backend error: {0}")]
     Backend(String),
@@ -134,6 +152,8 @@ impl Error {
             Error::ResultExpired => "ResultExpired",
             Error::TransferNotFound => "TransferNotFound",
             Error::SearchNotFound => "SearchNotFound",
+            Error::PlaylistNotFound => "PlaylistNotFound",
+            Error::ResolverFailed(_) => "ResolverFailed",
             Error::ResultNotFound => "ResultNotFound",
             Error::NotFound => "NotFound",
             Error::PermissionDenied => "PermissionDenied",
@@ -146,6 +166,7 @@ impl Error {
             Error::InvalidId(_) => "InvalidId",
             Error::InvalidTimestamp(_) => "InvalidTimestamp",
             Error::Database(_) => "Database",
+            Error::PeerUnavailable(_) => "PeerUnavailable",
             Error::Backend(_) => "Backend",
             Error::Internal(_) => "Internal",
         }
@@ -159,6 +180,12 @@ impl Error {
             Error::Database(_) | Error::Backend(_) | Error::Internal(_) => {
                 "internal error".to_string()
             }
+            // A peer being offline is the caller's answer, not internal
+            // detail: it never contains credentials or backend-private state.
+            Error::PeerUnavailable(message) => message.clone(),
+            // Resolver diagnostics are caller-facing: "yt-dlp not found" or
+            // "the playlist does not exist" is the actionable part of the
+            // answer. They never contain credentials.
             other => other.to_string(),
         };
         ApiError { code, message }
@@ -179,6 +206,28 @@ mod tests {
         assert_eq!(Error::InvalidState("x".into()).code(), "InvalidState");
         assert_eq!(Error::InvalidSetting("x".into()).code(), "InvalidSetting");
         assert_eq!(Error::Database("x".into()).code(), "Database");
+        assert_eq!(
+            Error::PeerUnavailable("peer unreachable".into()).code(),
+            "PeerUnavailable"
+        );
+    }
+
+    #[test]
+    fn a_peer_being_unreachable_is_reported_verbatim() {
+        // Unlike a backend failure (whose detail is internal), the *peer*
+        // message is exactly what the caller needs to read.
+        let api = Error::PeerUnavailable(
+            "peer unreachable (the Soulseek server returned no address for this user: \
+             offline or firewalled)"
+                .into(),
+        )
+        .into_api();
+        assert_eq!(api.code, "PeerUnavailable");
+        assert!(
+            api.message.contains("peer unreachable"),
+            "got {}",
+            api.message
+        );
     }
 
     #[test]

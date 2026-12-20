@@ -119,6 +119,84 @@ pub fn default_data_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("data"))
 }
 
+/// Playlist downloads: map a wanted track list (link, pasted list, or file)
+/// onto Soulseek downloads.
+///
+/// Every field is a *seed* for the matching runtime setting
+/// (`playlist.*` in the settings table), so the WebUI can change behaviour
+/// without a restart.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlaylistConfig {
+    /// Master switch for creating and starting playlist jobs.
+    pub enabled: bool,
+    /// External metadata resolver, arg 0 is the program and `{url}` is
+    /// substituted (appended when absent). Empty disables link sources;
+    /// pasted lists and files keep working. No shell is involved.
+    pub resolver_command: Vec<String>,
+    pub resolver_timeout_secs: u64,
+    /// Required extension for matched files, e.g. `flac`.
+    pub format: Option<String>,
+    /// When true, a file without `format` is rejected outright.
+    pub format_strict: bool,
+    /// Allowed difference between the wanted and the offered track length.
+    pub length_tolerance_secs: u32,
+    /// Tracks processed in parallel (also the global cap across playlists).
+    pub concurrent_downloads: usize,
+    /// How long to collect peer results per track before scoring.
+    pub search_timeout_secs: u64,
+    /// Minimum match score for a candidate to be downloaded.
+    pub min_score: f64,
+    /// Regex applied to source titles before matching (site noise).
+    pub title_scrub_regex: Option<String>,
+    /// Absolute staging directory; empty uses the Soulseek download root.
+    pub destination: Option<String>,
+    /// How long to wait for one peer before trying the next candidate.
+    pub track_timeout_secs: u64,
+    /// How long one peer may make no progress before it is abandoned and the
+    /// next candidate is tried. `0` disables the check.
+    pub peer_timeout_secs: u64,
+    /// Failed attempts from one peer before it is put on a timeout (skipped
+    /// for `peer_ignore_secs`) instead of leading every track. `0` disables
+    /// peer timeouts.
+    pub peer_ignore_failures: u32,
+    /// How long a timed-out peer is skipped, in seconds.
+    pub peer_ignore_secs: u64,
+    /// How many times a job that finished with failures retries those tracks
+    /// by itself once the peers that failed them are eligible again.
+    pub auto_retry_rounds: u32,
+    /// `playlist` (one folder per job, named after the playlist) or `artist`
+    /// (per-track `<artist>/<album>`).
+    pub folder_mode: String,
+}
+
+impl Default for PlaylistConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            resolver_command: agpeer_playlist::DEFAULT_RESOLVER_COMMAND
+                .iter()
+                .map(|arg| arg.to_string())
+                .collect(),
+            resolver_timeout_secs: 120,
+            format: Some("flac".to_string()),
+            format_strict: true,
+            length_tolerance_secs: 10,
+            concurrent_downloads: 4,
+            search_timeout_secs: 30,
+            min_score: 0.6,
+            title_scrub_regex: None,
+            destination: None,
+            track_timeout_secs: 900,
+            peer_timeout_secs: 60,
+            peer_ignore_failures: 2,
+            peer_ignore_secs: 300,
+            auto_retry_rounds: 1,
+            folder_mode: "playlist".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PostprocessConfig {
@@ -145,6 +223,7 @@ pub struct AppConfig {
     pub torrent: TorrentConfig,
     pub soulseek: SoulseekConfig,
     pub hook_search: HookSearchConfig,
+    pub playlist: PlaylistConfig,
     pub postprocess: PostprocessConfig,
     pub search_result_ttl_hours: u64,
 }
@@ -157,6 +236,7 @@ impl Default for AppConfig {
             torrent: TorrentConfig::default(),
             soulseek: SoulseekConfig::default(),
             hook_search: HookSearchConfig::default(),
+            playlist: PlaylistConfig::default(),
             postprocess: PostprocessConfig::default(),
             search_result_ttl_hours: 24,
         }
@@ -204,6 +284,9 @@ impl AppConfig {
     /// - `AGPEER_TORRENT_ENABLED`, `AGPEER_TORRENT_ENGINE`,
     ///   `AGPEER_SOULSEEK_ENABLED`, `AGPEER_HOOK_SEARCH_ENABLED` — backend
     ///   toggles (defaults are conservative; container images enable them)
+    /// - `AGPEER_PLAYLIST_ENABLED`, `AGPEER_PLAYLIST_FORMAT`,
+    ///   `AGPEER_PLAYLIST_DESTINATION`,
+    ///   `AGPEER_PLAYLIST_CONCURRENT_DOWNLOADS` — playlist download defaults
     pub fn apply_env_overrides(&mut self) {
         self.apply_env_overrides_from(|key| std::env::var(key).ok());
     }
@@ -265,6 +348,26 @@ impl AppConfig {
         if let Some(enabled) = get("AGPEER_HOOK_SEARCH_ENABLED") {
             if let Ok(enabled) = enabled.trim().parse() {
                 self.hook_search.enabled = enabled;
+            }
+        }
+        if let Some(enabled) = get("AGPEER_PLAYLIST_ENABLED") {
+            if let Ok(enabled) = enabled.trim().parse() {
+                self.playlist.enabled = enabled;
+            }
+        }
+        if let Some(format) = get("AGPEER_PLAYLIST_FORMAT") {
+            if !format.trim().is_empty() {
+                self.playlist.format = Some(format);
+            }
+        }
+        if let Some(destination) = get("AGPEER_PLAYLIST_DESTINATION") {
+            if !destination.trim().is_empty() {
+                self.playlist.destination = Some(destination);
+            }
+        }
+        if let Some(concurrency) = get("AGPEER_PLAYLIST_CONCURRENT_DOWNLOADS") {
+            if let Ok(concurrency) = concurrency.trim().parse() {
+                self.playlist.concurrent_downloads = concurrency;
             }
         }
         if let Some(port) = get("AGPEER_SOULSEEK_LISTEN_PORT") {

@@ -4,13 +4,14 @@ import Home from "./components/Home";
 import Downloads from "./components/Downloads";
 import Completed from "./components/Completed";
 import Search from "./components/Search";
+import Playlists from "./components/Playlists";
 import MagnetSearch from "./components/MagnetSearch";
 import Library from "./components/Library";
 import Queue from "./components/Queue";
 import Settings from "./components/Settings";
 import Agent from "./components/Agent";
 
-type Screen = "home" | "downloads" | "completed" | "soulseek" | "magnet" | "library" | "queue" | "settings" | "agent";
+type Screen = "home" | "downloads" | "completed" | "soulseek" | "playlists" | "magnet" | "library" | "queue" | "settings" | "agent";
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("home");
@@ -23,6 +24,7 @@ export default function App() {
     ["downloads", <Downloads />],
     ["completed", <Completed />],
     ["soulseek", <Search />],
+    ["playlists", <Playlists />],
     ["magnet", <MagnetSearch />],
     ["library", <Library />],
     ["queue", <Queue />],

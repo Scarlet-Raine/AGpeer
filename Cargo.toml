@@ -34,6 +34,7 @@ members = [
     "crates/hook",
     "crates/jobs",
     "crates/postprocess",
+    "crates/playlist",
     "crates/mcp",
     "crates/debug-mcp",
 ]
@@ -104,7 +105,8 @@ agpeer-soulseek = { path = "crates/soulseek" }
 agpeer-hook = { path = "crates/hook" }
 agpeer-jobs = { path = "crates/jobs" }
 agpeer-postprocess = { path = "crates/postprocess" }
-rustsoseek = { git = "https://github.com/Scarlet-Raine/RustSoSeek", tag = "v0.1.2" }
+agpeer-playlist = { path = "crates/playlist" }
+rustsoseek = { git = "https://github.com/Scarlet-Raine/RustSoSeek", tag = "v0.2.3" }
 
 [dependencies]
 agpeer-common.workspace = true
@@ -115,6 +117,7 @@ agpeer-torrent.workspace = true
 agpeer-soulseek.workspace = true
 agpeer-hook.workspace = true
 agpeer-postprocess.workspace = true
+agpeer-playlist.workspace = true
 clap.workspace = true
 tokio.workspace = true
 axum.workspace = true

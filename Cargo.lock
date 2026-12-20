@@ -16,6 +16,7 @@ dependencies = [
  "agpeer-common",
  "agpeer-core",
  "agpeer-hook",
+ "agpeer-playlist",
  "agpeer-postprocess",
  "agpeer-soulseek",
  "agpeer-storage",
@@ -37,6 +38,7 @@ dependencies = [
  "agpeer-common",
  "agpeer-core",
  "agpeer-jobs",
+ "agpeer-playlist",
  "agpeer-storage",
  "axum",
  "chrono",
@@ -72,6 +74,7 @@ version = "0.1.0"
 dependencies = [
  "agpeer-common",
  "agpeer-jobs",
+ "agpeer-playlist",
  "agpeer-postprocess",
  "agpeer-storage",
  "async-trait",
@@ -149,6 +152,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "agpeer-playlist"
+version = "0.1.0"
+dependencies = [
+ "agpeer-common",
+ "async-trait",
+ "chrono",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "agpeer-postprocess"
 version = "0.1.0"
 dependencies = [
@@ -186,6 +206,7 @@ version = "0.1.0"
 dependencies = [
  "agpeer-common",
  "agpeer-jobs",
+ "agpeer-playlist",
  "async-trait",
  "chrono",
  "serde",
@@ -1121,7 +1142,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2798,7 +2819,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3173,7 +3194,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3213,8 +3234,8 @@ dependencies = [
 
 [[package]]
 name = "rustsoseek"
-version = "0.1.2"
-source = "git+https://github.com/Scarlet-Raine/RustSoSeek?tag=v0.1.2#7ec0292f96642d35eb7efa121977db3715fa07ad"
+version = "0.2.3"
+source = "git+https://github.com/Scarlet-Raine/RustSoSeek?tag=v0.2.3#96adaa5f9ea1664af16082cc33561fdd0348080d"
 dependencies = [
  "flate2",
  "md-5",
@@ -3902,7 +3923,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

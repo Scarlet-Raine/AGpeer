@@ -10,6 +10,7 @@ description = "SQLite persistence layer and migrations."
 [dependencies]
 agpeer-common.workspace = true
 agpeer-jobs.workspace = true
+agpeer-playlist.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true

@@ -181,19 +181,14 @@ impl agpeer_common::TransferBackend for NativeSoulseekBackend {
             .unwrap_or_else(|| self.config.download_dir.clone());
 
         // Kick off the native download (async; the F connection streams later).
+        // The error here is about the *peer*, not our client: see
+        // `download_error`.
         self.client
             .download(&stored.username, &stored.filename, stored.size.unwrap_or(0))
             .await
-            .map_err(map_error)?;
+            .map_err(download_error)?;
 
-        let metadata: HashMap<String, serde_json::Value> = serde_json::from_value(json!({
-            "soulseek": {
-                "username": &stored.username,
-                "filename": &stored.filename,
-                "size": stored.size,
-            }
-        }))
-        .map_err(|e| agpeer_common::Error::Internal(e.to_string()))?;
+        let metadata = merge_metadata(&request.metadata, &stored);
 
         let transfer = Transfer {
             id: TransferId::new(),
@@ -288,6 +283,77 @@ impl agpeer_common::TransferBackend for NativeSoulseekBackend {
         self.state.lock().unwrap().transfers.remove(&id.to_string());
         Ok(())
     }
+}
+
+/// Convert a failed `download()` call into a shared error.
+///
+/// The generic [`map_error`] turns `rustsoseek`'s `Unavailable` into
+/// `BackendUnavailable`, which reads as "agpeer's Soulseek client is down" —
+/// but on this path it means the *peer* could not be reached: the server did
+/// not return an address for them within its own timeout (they are offline,
+/// firewalled, or the server stayed silent). Saying so is the difference
+/// between "my client is broken" and "that user is not reachable", which is
+/// exactly what a playlist failure message has to tell the user.
+fn download_error(e: rustsoseek::Error) -> agpeer_common::Error {
+    match e {
+        // rustsoseek's own detail here is always "peer address unavailable",
+        // so the useful part is what actually happened: no address at all.
+        rustsoseek::Error::Unavailable(_) => unreachable_peer("no address from the server"),
+        // A connect that is *refused* or times out is the same class of
+        // problem, but rustsoseek reports it as a bare io error, so the wording
+        // is all we have to go on. This only decides which of two peer-facing
+        // messages is used and whether the playlist treats the failure as
+        // decisive, so a miss degrades to the previous behaviour.
+        rustsoseek::Error::Io(detail) if is_connect_failure(&detail) => unreachable_peer(detail),
+        other => map_error(other),
+    }
+}
+
+/// The peer-scoped "we could not reach this user" error.
+fn unreachable_peer(detail: impl std::fmt::Display) -> agpeer_common::Error {
+    agpeer_common::Error::PeerUnavailable(format!(
+        "peer unreachable ({detail}: the user is offline or firewalled)"
+    ))
+}
+
+/// Whether an io message looks like the peer's address refusing or dropping our
+/// connection attempt (as opposed to a transfer failing mid-stream).
+fn is_connect_failure(detail: &str) -> bool {
+    let detail = detail.to_ascii_lowercase();
+    [
+        "connection refused",
+        "connection timed out",
+        "connection reset",
+        // Windows socket errors for a refused / timed-out connect.
+        "os error 10060",
+        "os error 10061",
+        "os error 10054",
+        "os error 10065",
+    ]
+    .iter()
+    .any(|needle| detail.contains(needle))
+}
+
+/// Merge caller-supplied transfer metadata with this backend's own namespace.
+///
+/// Caller keys (post-process routing hints, playlist back-references, …) must
+/// survive: `AddTransferRequest.metadata` is the documented way to attach them.
+/// The `"soulseek"` key is owned by this adapter and always overwritten, the
+/// same rule the torrent adapter applies to its `"torrent"` key.
+fn merge_metadata(
+    caller: &HashMap<String, serde_json::Value>,
+    stored: &StoredResult,
+) -> HashMap<String, serde_json::Value> {
+    let mut metadata = caller.clone();
+    metadata.insert(
+        "soulseek".to_string(),
+        json!({
+            "username": &stored.username,
+            "filename": &stored.filename,
+            "size": stored.size,
+        }),
+    );
+    metadata
 }
 
 /// Map a native [`rustsoseek::SearchResult`] into the shared application model,
@@ -519,6 +585,59 @@ mod tests {
             postprocess_state: PostprocessState::None,
             metadata,
         }
+    }
+
+    #[test]
+    fn a_peer_that_cannot_be_reached_is_reported_as_such() {
+        // `Unavailable` on the download path is the peer's address failing to
+        // resolve, not our client being down, so it gets its own variant that
+        // the playlist can act on.
+        let err = download_error(rustsoseek::Error::Unavailable(
+            "peer address unavailable".into(),
+        ));
+        assert_eq!(err.code(), "PeerUnavailable");
+        assert!(err.to_string().contains("peer unreachable"), "got {err}");
+        assert!(
+            !err.to_string().contains("backend unavailable"),
+            "the message must not blame our own backend: {err}"
+        );
+
+        // A refused or timed-out connect to the peer's address is the same
+        // class of failure.
+        for detail in [
+            "Connection refused (os error 10061)",
+            "connection timed out",
+        ] {
+            let err = download_error(rustsoseek::Error::Io(detail.into()));
+            assert_eq!(err.code(), "PeerUnavailable", "for {detail}");
+        }
+
+        // A transfer that fails mid-stream keeps the normal mapping.
+        let err = download_error(rustsoseek::Error::Io("socket closed".into()));
+        assert_eq!(err.code(), "Backend");
+    }
+
+    #[test]
+    fn caller_metadata_survives_and_soulseek_keys_win() {
+        let stored = StoredResult {
+            username: "peer".into(),
+            filename: "Music/Artist/Album/song.flac".into(),
+            size: Some(1234),
+        };
+        let caller: HashMap<String, serde_json::Value> = serde_json::from_value(json!({
+            "postprocess": { "music_path": "Artist/Album" },
+            "playlist": { "id": "abc", "track_index": 2 },
+            // A stale adapter key from a caller must not survive.
+            "soulseek": { "username": "someone-else" },
+        }))
+        .unwrap();
+
+        let merged = merge_metadata(&caller, &stored);
+
+        assert_eq!(merged["postprocess"]["music_path"], "Artist/Album");
+        assert_eq!(merged["playlist"]["track_index"], 2);
+        assert_eq!(merged["soulseek"]["username"], "peer");
+        assert_eq!(merged["soulseek"]["size"], 1234);
     }
 
     #[test]

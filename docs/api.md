@@ -49,7 +49,8 @@ Errors are typed and machine-readable:
 }
 ```
 
-Stable codes include: `BackendUnavailable`, `AuthenticationFailed`,
+Stable codes include: `BackendUnavailable`, `PeerUnavailable` (the *peer*
+  could not be reached: offline or firewalled; answered as `502`), `AuthenticationFailed`,
 `InvalidSource`, `SearchExpired`, `ResultExpired`, `TransferNotFound`,
 `SearchNotFound`, `ResultNotFound`, `NotFound`, `PermissionDenied`,
 `UnsafePath`, `ExtractionFailed`, `ProcessLaunchDenied`,
@@ -205,6 +206,84 @@ when `[postprocess].auto_organize` is enabled). There is no manual job
 creation endpoint. Each step is individually observable; failed steps surface
 typed errors per step. See [postprocessing.md](postprocessing.md).
 
+### Playlists
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/playlists/preview` | Resolve a source into tracks (persists nothing). |
+| `POST` | `/playlists` | Create a playlist download job. |
+| `GET` | `/playlists` | List jobs with their tracks. |
+| `GET` | `/playlists/{id}` | One job, including scored candidates. |
+| `POST` | `/playlists/{id}/start` | Start or resume the job. |
+| `POST` | `/playlists/{id}/stop` | Stop scheduling new tracks. |
+| `POST` | `/playlists/{id}/retry` | Requeue failed tracks and start (`mode` selects the format filter). |
+| `GET` | `/playlists/peers` | Peers on a timeout after repeated failures (soonest to expire first). |
+| `DELETE` | `/playlists/peers` | Forget every peer timeout. |
+| `DELETE` | `/playlists/{id}` | Remove the job record (never the files). |
+
+Playlist jobs defend themselves against a peer that keeps failing: attempts are
+counted per *peer* (not per file), a peer that fails `playlist.peer_ignore_failures`
+times (default 2) is put on a timeout for `playlist.peer_ignore_secs` (default
+300) and goes last while a healthier candidate exists, and a job that ended with
+peer-caused failures waits the earliest timeout out and retries those tracks
+itself (`playlist.auto_retry_rounds`, default 1, `0` disables). The timeouts are
+in-memory service state, readable at `GET /api/v1/playlists/peers` and clearable
+with `DELETE`, so a user who knows a peer is back does not have to wait.
+
+`POST /api/v1/playlists` request:
+
+```json
+{
+  "source": "https://www.youtube.com/playlist?list=... | Artist,Title\n... | C:\\lists\\eurobeat.csv",
+  "kind": "auto",
+  "name": "eurobeat",
+  "start": true,
+  "options": {
+    "format": "flac",
+    "format_strict": true,
+    "length_tolerance_secs": 10,
+    "concurrent_downloads": 4,
+    "search_timeout_secs": 30,
+    "min_score": 0.6,
+    "title_scrub_regex": "(?i:official|lyrics)",
+    "destination": "E:\\Media\\Music\\Soulseek",
+    "max_peer_retries": 4,
+    "track_timeout_secs": 900,
+    "peer_timeout_secs": 60,
+    "peer_ignore_failures": 2,
+    "peer_ignore_secs": 300,
+    "auto_retry_rounds": 1,
+    "folder_mode": "playlist"
+  }
+}
+```
+
+Response: `201 Created` with the full playlist object (job state, options, and
+one entry per track carrying its state, the chosen peer file, and the scored
+candidates). Every field of `options` is optional; what is omitted keeps the
+effective runtime setting, and out-of-range numbers are clamped instead of
+rejected.
+
+`POST /api/v1/playlists/preview` takes `{source, kind?, options?}` and answers
+`{source_kind, track_count, tracks, note?}` — the same resolution without
+creating a job, so a caller can confirm what a link expands to first. `kind`
+accepts `auto` (default), `text`, `file`, `url` or `spotify`; `note` is present
+only when the source itself limits the listing (a Spotify playlist longer than
+the public embed lists).
+
+`POST /api/v1/playlists/{id}/retry` takes an optional
+`{"track_index": 3, "mode": "highest"}`: `track_index` retries a single failed
+track (omit it for all of them) and `mode` picks the filter — `strict` (the
+default, and what an empty body means) keeps the configured `format`, while
+`highest` drops the format/bitrate requirement for the retried tracks and takes
+the best-quality file the network offers (lossless first, then the highest
+bitrate), whatever its extension. The relaxation is per track and persisted, so
+a later `strict` retry puts the configured format back. `stop` leaves
+already-downloading tracks alone; `DELETE` removes only the job record.
+
+See [playlists.md](playlists.md) for the matching rules, the filter table, and
+the resolver-command contract.
+
 ### Events (SSE)
 
 | Method | Path | Description |
@@ -220,6 +299,9 @@ transfer.added           transfer.started     transfer.progress  transfer.paused
 transfer.completed       transfer.failed      transfer.removed
 postprocess.started      postprocess.step_started   postprocess.step_completed
 postprocess.completed    postprocess.failed
+playlist.created         playlist.started     playlist.stopped   playlist.removed
+playlist.track.searching playlist.track.matched playlist.track.completed
+playlist.track.failed    playlist.completed   playlist.failed
 ```
 
 Each event is one SSE `data:` frame carrying JSON, e.g.

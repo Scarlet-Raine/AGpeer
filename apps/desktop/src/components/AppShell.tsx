@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useState } from "react";
 import { getStatus } from "../api/client";
 import { subscribeEvents, ConnectionStatus } from "../api/events";
 
-export type Screen = "home" | "downloads" | "completed" | "soulseek" | "magnet" | "library" | "queue" | "settings" | "agent";
+export type Screen = "home" | "downloads" | "completed" | "soulseek" | "playlists" | "magnet" | "library" | "queue" | "settings" | "agent";
 
 interface Props {
   screen: Screen;
@@ -15,6 +15,7 @@ const NAV_ITEMS = [
   { id: "downloads", label: "Downloads" },
   { id: "completed", label: "Completed" },
   { id: "soulseek", label: "Soulseek Search" },
+  { id: "playlists", label: "Playlists" },
   { id: "magnet", label: "Magnet Search" },
   { id: "library", label: "Library" },
   { id: "queue", label: "Queue" },

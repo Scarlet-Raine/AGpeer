@@ -222,6 +222,70 @@ impl AgpeerClient {
         self.get("/library").await
     }
 
+    pub async fn list_playlists(&self) -> Result<Value, ClientError> {
+        self.get("/playlists").await
+    }
+
+    pub async fn get_playlist(&self, id: &str) -> Result<Value, ClientError> {
+        self.get(&format!("/playlists/{id}")).await
+    }
+
+    pub async fn preview_playlist(&self, request: Value) -> Result<Value, ClientError> {
+        self.post("/playlists/preview", Some(request)).await
+    }
+
+    pub async fn create_playlist(&self, request: Value) -> Result<Value, ClientError> {
+        self.post("/playlists", Some(request)).await
+    }
+
+    pub async fn start_playlist(&self, id: &str) -> Result<Value, ClientError> {
+        self.post(&format!("/playlists/{id}/start"), None).await
+    }
+
+    pub async fn stop_playlist(&self, id: &str) -> Result<Value, ClientError> {
+        self.post(&format!("/playlists/{id}/stop"), None).await
+    }
+
+    pub async fn retry_playlist(
+        &self,
+        id: &str,
+        track_index: Option<u32>,
+        mode: Option<&str>,
+    ) -> Result<Value, ClientError> {
+        // Omitted fields stay omitted: they are what selects the server default
+        // (all failed tracks, the configured format filter).
+        let mut body = serde_json::Map::new();
+        if let Some(index) = track_index {
+            body.insert("track_index".into(), json!(index));
+        }
+        if let Some(mode) = mode {
+            body.insert("mode".into(), json!(mode));
+        }
+        self.post(
+            &format!("/playlists/{id}/retry"),
+            if body.is_empty() {
+                None
+            } else {
+                Some(Value::Object(body))
+            },
+        )
+        .await
+    }
+
+    pub async fn delete_playlist(&self, id: &str) -> Result<Value, ClientError> {
+        self.delete(&format!("/playlists/{id}")).await
+    }
+
+    /// Peers agpeer is currently skipping because they kept failing.
+    pub async fn list_peer_timeouts(&self) -> Result<Value, ClientError> {
+        self.get("/playlists/peers").await
+    }
+
+    /// Forget every peer timeout, so all peers are eligible again.
+    pub async fn clear_peer_timeouts(&self) -> Result<Value, ClientError> {
+        self.delete("/playlists/peers").await
+    }
+
     pub async fn get_settings(&self) -> Result<Value, ClientError> {
         self.get("/settings").await
     }
@@ -394,6 +458,160 @@ pub struct SettingValueInput {
     pub key: String,
     /// JSON value to store for this setting.
     pub value: Value,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema, Default)]
+pub struct PlaylistOptionsInput {
+    /// Required extension, e.g. `flac`. An empty string clears the requirement.
+    #[serde(default)]
+    pub format: Option<String>,
+    /// Reject files without `format` outright (default true).
+    #[serde(default)]
+    pub format_strict: Option<bool>,
+    /// Bitrate floor in kbps for lossy candidates.
+    #[serde(default)]
+    pub min_bitrate: Option<u32>,
+    /// Allowed length difference against the source, in seconds (default 10).
+    #[serde(default)]
+    pub length_tolerance_secs: Option<u32>,
+    /// Tracks processed in parallel (default 4, max 16).
+    #[serde(default)]
+    pub concurrent_downloads: Option<usize>,
+    /// Seconds spent collecting peer results per track (default 30).
+    #[serde(default)]
+    pub search_timeout_secs: Option<u64>,
+    /// Minimum match score 0.0..=1.0 (default 0.6).
+    #[serde(default)]
+    pub min_score: Option<f64>,
+    /// Regex removing site noise from titles before matching.
+    #[serde(default)]
+    pub title_scrub_regex: Option<String>,
+    /// Absolute staging directory; empty uses the Soulseek download root.
+    #[serde(default)]
+    pub destination: Option<String>,
+    /// Alternative peers tried when one refuses or fails (default 2).
+    #[serde(default)]
+    pub max_peer_retries: Option<u32>,
+    /// Seconds to wait for one peer before trying the next (default 900).
+    #[serde(default)]
+    pub track_timeout_secs: Option<u64>,
+    /// Seconds one peer may stall before the next candidate is tried
+    /// (`0` disables the check).
+    pub peer_timeout_secs: Option<u64>,
+    /// `playlist` (default: one folder per job, named after the playlist) or
+    /// `artist` (file each track under `<Artist>/<Album>`).
+    pub folder_mode: Option<String>,
+}
+
+impl From<PlaylistOptionsInput> for Value {
+    fn from(p: PlaylistOptionsInput) -> Self {
+        let mut map = serde_json::Map::new();
+        let mut put = |key: &str, value: Option<Value>| {
+            if let Some(value) = value {
+                map.insert(key.to_string(), value);
+            }
+        };
+        put("format", p.format.map(Value::String));
+        put("format_strict", p.format_strict.map(|v| json!(v)));
+        put("min_bitrate", p.min_bitrate.map(|v| json!(v)));
+        put(
+            "length_tolerance_secs",
+            p.length_tolerance_secs.map(|v| json!(v)),
+        );
+        put(
+            "concurrent_downloads",
+            p.concurrent_downloads.map(|v| json!(v)),
+        );
+        put(
+            "search_timeout_secs",
+            p.search_timeout_secs.map(|v| json!(v)),
+        );
+        put("min_score", p.min_score.map(|v| json!(v)));
+        put("title_scrub_regex", p.title_scrub_regex.map(Value::String));
+        put("destination", p.destination.map(Value::String));
+        put("max_peer_retries", p.max_peer_retries.map(|v| json!(v)));
+        put("track_timeout_secs", p.track_timeout_secs.map(|v| json!(v)));
+        put("peer_timeout_secs", p.peer_timeout_secs.map(|v| json!(v)));
+        put("folder_mode", p.folder_mode.map(Value::String));
+        Value::Object(map)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema, Default)]
+pub struct CreatePlaylistInput {
+    /// A link, a pasted `Artist,Title` / `Artist - Title` list, or a path to a
+    /// list file.
+    pub source: String,
+    /// `auto` (default), `text`, `file`, `url`, or `spotify` (a public
+    /// Spotify playlist/album/track link, listed from its embed payload).
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Display name; defaults to something derived from the source.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Start matching and downloading immediately (default false).
+    #[serde(default)]
+    pub start: Option<bool>,
+    /// Filter overrides; anything omitted keeps the configured default.
+    #[serde(default)]
+    pub options: Option<PlaylistOptionsInput>,
+}
+
+impl From<CreatePlaylistInput> for Value {
+    fn from(p: CreatePlaylistInput) -> Self {
+        let mut map = serde_json::Map::new();
+        map.insert("source".into(), Value::String(p.source));
+        if let Some(kind) = p.kind {
+            map.insert("kind".into(), Value::String(kind));
+        }
+        if let Some(name) = p.name {
+            map.insert("name".into(), Value::String(name));
+        }
+        map.insert("start".into(), json!(p.start.unwrap_or(false)));
+        if let Some(options) = p.options {
+            map.insert("options".into(), options.into());
+        }
+        Value::Object(map)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema, Default)]
+pub struct PreviewPlaylistInput {
+    /// A link, a pasted list, or a path to a list file.
+    pub source: String,
+    /// `auto` (default), `text`, `file`, `url`, or `spotify` (a public
+    /// Spotify playlist/album/track link, listed from its embed payload).
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub options: Option<PlaylistOptionsInput>,
+}
+
+impl From<PreviewPlaylistInput> for Value {
+    fn from(p: PreviewPlaylistInput) -> Self {
+        let mut map = serde_json::Map::new();
+        map.insert("source".into(), Value::String(p.source));
+        if let Some(kind) = p.kind {
+            map.insert("kind".into(), Value::String(kind));
+        }
+        if let Some(options) = p.options {
+            map.insert("options".into(), options.into());
+        }
+        Value::Object(map)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema, Default)]
+pub struct RetryPlaylistInput {
+    pub id: String,
+    /// Index of a single failed track; omit to retry every failed track.
+    #[serde(default)]
+    pub track_index: Option<u32>,
+    /// `strict` (default) keeps the job's format filter; `highest` drops it for
+    /// the retried tracks and takes the highest-quality match available,
+    /// whatever its extension.
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -589,6 +807,91 @@ impl AgpeerServer {
     ) -> Result<String, ErrorData> {
         call(|| self.client.delete_setting(&p.key)).await
     }
+
+    #[tool(
+        description = "Create a playlist download job from a link, a pasted track list, or a list file. Resolves it into tracks and, with start=true, begins matching them on Soulseek."
+    )]
+    async fn create_playlist(
+        &self,
+        Parameters(p): Parameters<CreatePlaylistInput>,
+    ) -> Result<String, ErrorData> {
+        call(|| self.client.create_playlist(p.into())).await
+    }
+
+    #[tool(
+        description = "Resolve a playlist source into a track list without creating a job (dry run). Use it to confirm what a link expands to before downloading."
+    )]
+    async fn preview_playlist(
+        &self,
+        Parameters(p): Parameters<PreviewPlaylistInput>,
+    ) -> Result<String, ErrorData> {
+        call(|| self.client.preview_playlist(p.into())).await
+    }
+
+    #[tool(description = "List playlist download jobs with their per-track status.")]
+    async fn list_playlists(&self) -> Result<String, ErrorData> {
+        call(|| self.client.list_playlists()).await
+    }
+
+    #[tool(
+        description = "Fetch one playlist job, including per-track state, the chosen peer file and the scored candidates."
+    )]
+    async fn get_playlist(&self, Parameters(p): Parameters<IdInput>) -> Result<String, ErrorData> {
+        call(|| self.client.get_playlist(&p.id)).await
+    }
+
+    #[tool(description = "Start or resume a playlist job.")]
+    async fn start_playlist(
+        &self,
+        Parameters(p): Parameters<IdInput>,
+    ) -> Result<String, ErrorData> {
+        call(|| self.client.start_playlist(&p.id)).await
+    }
+
+    #[tool(
+        description = "Stop a playlist job. Tracks already downloading are left running; nothing is deleted."
+    )]
+    async fn stop_playlist(&self, Parameters(p): Parameters<IdInput>) -> Result<String, ErrorData> {
+        call(|| self.client.stop_playlist(&p.id)).await
+    }
+
+    #[tool(
+        description = "Retry the failed tracks of a playlist job (all of them, or one by index) and start it again. mode=\"highest\" drops the job's format filter for those tracks and takes the best-quality file the network offers (lossless first, then the highest bitrate), whatever its extension; the default \"strict\" keeps the configured format."
+    )]
+    async fn retry_playlist(
+        &self,
+        Parameters(p): Parameters<RetryPlaylistInput>,
+    ) -> Result<String, ErrorData> {
+        call(|| {
+            self.client
+                .retry_playlist(&p.id, p.track_index, p.mode.as_deref())
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Delete a playlist job record. Downloaded files are never deleted by this call."
+    )]
+    async fn delete_playlist(
+        &self,
+        Parameters(p): Parameters<IdInput>,
+    ) -> Result<String, ErrorData> {
+        call(|| self.client.delete_playlist(&p.id)).await
+    }
+
+    #[tool(
+        description = "List the Soulseek peers agpeer is currently skipping because they kept failing, with how long each timeout has left. A job whose tracks failed against one peer waits these out and retries by itself."
+    )]
+    async fn list_peer_timeouts(&self) -> Result<String, ErrorData> {
+        call(|| self.client.list_peer_timeouts()).await
+    }
+
+    #[tool(
+        description = "Forget every peer timeout, so all peers are eligible again immediately (use when the user says a peer is back or wants the list reset)."
+    )]
+    async fn clear_peer_timeouts(&self) -> Result<String, ErrorData> {
+        call(|| self.client.clear_peer_timeouts()).await
+    }
 }
 
 #[cfg(test)]
@@ -627,6 +930,43 @@ mod tests {
         assert_eq!(v["backend"], "soulseek");
         assert!(v.get("user").is_none());
         assert!(v.get("min_size").is_none());
+    }
+
+    #[test]
+    fn create_playlist_payload_omits_absent_fields() {
+        let input = CreatePlaylistInput {
+            source: "Minami,Crying For Rain".into(),
+            kind: Some("text".into()),
+            name: None,
+            start: Some(true),
+            options: Some(PlaylistOptionsInput {
+                format: Some("flac".into()),
+                min_score: Some(0.7),
+                ..Default::default()
+            }),
+        };
+        let v: Value = input.into();
+        assert_eq!(v["source"], "Minami,Crying For Rain");
+        assert_eq!(v["kind"], "text");
+        assert_eq!(v["start"], true);
+        assert_eq!(v["options"]["format"], "flac");
+        assert_eq!(v["options"]["min_score"], 0.7);
+        assert!(v.get("name").is_none());
+        // Absent option fields stay absent so the core keeps its own defaults.
+        assert!(v["options"].get("length_tolerance_secs").is_none());
+        assert!(v["options"].get("destination").is_none());
+    }
+
+    #[test]
+    fn preview_playlist_payload_is_minimal() {
+        let input = PreviewPlaylistInput {
+            source: "https://example.com/playlist".into(),
+            ..Default::default()
+        };
+        let v: Value = input.into();
+        assert_eq!(v["source"], "https://example.com/playlist");
+        assert!(v.get("kind").is_none());
+        assert!(v.get("options").is_none());
     }
 
     #[test]
@@ -669,6 +1009,16 @@ mod tests {
             "get_setting",
             "put_setting",
             "delete_setting",
+            "create_playlist",
+            "preview_playlist",
+            "list_playlists",
+            "get_playlist",
+            "start_playlist",
+            "stop_playlist",
+            "retry_playlist",
+            "delete_playlist",
+            "list_peer_timeouts",
+            "clear_peer_timeouts",
         ] {
             assert!(
                 names.iter().any(|n| n == expected),

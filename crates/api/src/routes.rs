@@ -21,6 +21,7 @@ use crate::dto::{
     err_to_response, ApiErrorResponse, BackendStatus, CancelRequest, DownloadDestination,
     MessageResponse, SearchResponse, StatusResponse,
 };
+use crate::playlists as playlist_routes;
 use crate::sse::sse_stream;
 
 /// Effective runtime-enabled state of the hook (magnet search) backend. The
@@ -57,6 +58,7 @@ fn validate_storage_root_values(
         "torrent.download_root",
         "soulseek.download_root",
         "postprocess.library_root",
+        "playlist.destination",
     ] {
         if let Some(value) = map.get(key) {
             let Some(text) = value.as_str() else {
@@ -775,6 +777,36 @@ pub fn router(state: Arc<AppState>) -> axum::Router {
             "/api/v1/searches/{id}/results/{result_id}/download",
             post(download_result),
         )
+        .route(
+            "/api/v1/playlists",
+            get(playlist_routes::list_playlists).post(playlist_routes::create_playlist),
+        )
+        .route(
+            "/api/v1/playlists/preview",
+            post(playlist_routes::preview_playlist),
+        )
+        // Registered before `{id}` deliberately: a static segment wins over a
+        // parameter in the router, so "peers" is never read as a playlist id.
+        .route(
+            "/api/v1/playlists/peers",
+            get(playlist_routes::list_peer_timeouts).delete(playlist_routes::clear_peer_timeouts),
+        )
+        .route(
+            "/api/v1/playlists/{id}",
+            get(playlist_routes::get_playlist).delete(playlist_routes::delete_playlist),
+        )
+        .route(
+            "/api/v1/playlists/{id}/start",
+            post(playlist_routes::start_playlist),
+        )
+        .route(
+            "/api/v1/playlists/{id}/stop",
+            post(playlist_routes::stop_playlist),
+        )
+        .route(
+            "/api/v1/playlists/{id}/retry",
+            post(playlist_routes::retry_playlist),
+        )
         .route("/api/v1/settings", get(get_settings).put(put_settings))
         .route(
             "/api/v1/settings/{key}",
@@ -814,7 +846,11 @@ pub fn router(state: Arc<AppState>) -> axum::Router {
         BackendStatus,
         MessageResponse,
         CancelRequest,
-        SearchResponse
+        SearchResponse,
+        playlist_routes::CreatePlaylistBody,
+        playlist_routes::PlaylistOptionsUpdate,
+        playlist_routes::PreviewPlaylistBody,
+        playlist_routes::RetryPlaylistBody
     ))
 )]
 pub struct ApiDoc;

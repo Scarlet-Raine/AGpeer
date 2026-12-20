@@ -18,6 +18,7 @@ protocol-specific behavior stays behind adapters.
 | `crates/hook` | Magnet-search backend (`SearchBackend` only). Default path is the **built-in** domain-neutral search (generic search engines scoped to user-configured domains + user-configured site templates); an optional external command overrides it. |
 | `crates/soulseek` | Thin adapter mapping the `rustsoseek` native Soulseek client (`SearchBackend` + `TransferBackend`) into the shared model. Wire-format types stay in `rustsoseek`. |
 | `crates/jobs` | Post-processing job and step model (`Job`, `Step`, `StepKind`, states). |
+| `crates/playlist` | Playlist downloads: source resolution (pasted list/file/url → tracks), Soulseek candidate matching and scoring, and the job orchestrator that drives search → pick → download → retry. Knows nothing about HTTP, SQLite or the UI: it takes a `PlaylistRepo` + `EventSink` and the shared backend traits. |
 | `crates/postprocess` | Post-processing engine: classifier, `Extractor` adapter, media organization, installer policy (Phase 3). |
 | `apps/desktop` | React + TypeScript UI. Runs in a Tauri shell (spawns the core, injects the bearer token) or — with the `webui` build feature — embedded into the core binary and served from `GET /` by the core. It renders over the core API only. |
 
@@ -50,8 +51,8 @@ protocol-specific behavior stays behind adapters.
   `AGPEER_PORT`, `AGPEER_DATA_DIR`, `AGPEER_SOULSEEK_*`.
 - **SQLite `settings` table** holds runtime-settable settings exposed via
   `/api/v1/settings` (`hook_search.enabled`, `hook_search.domains`,
-  `hook_search.sites`, queue rate limits). The TOML file is not rewritten at
-  runtime.
+  `hook_search.sites`, `playlist.*`, queue rate limits). The TOML file is not
+  rewritten at runtime.
 
 ## Backend abstraction
 
@@ -118,6 +119,9 @@ transfer.added           transfer.started     transfer.progress  transfer.paused
 transfer.completed       transfer.failed      transfer.removed
 postprocess.started      postprocess.step_started   postprocess.step_completed
 postprocess.completed    postprocess.failed
+playlist.created         playlist.started     playlist.stopped   playlist.removed
+playlist.track.searching playlist.track.matched playlist.track.completed
+playlist.track.failed    playlist.completed   playlist.failed
 ```
 
 Progress events are throttled.
@@ -126,7 +130,8 @@ Progress events are throttled.
 
 SQLite is the source of truth for application-owned state. Tables:
 `transfers`, `transfer_files`, `searches`, `search_results`, `postprocess_jobs`,
-`postprocess_steps`, `settings`, `events`, `backend_state`.
+`postprocess_steps`, `playlists`, `playlist_tracks`, `settings`, `events`,
+`backend_state`.
 
 Reconciliation rules:
 

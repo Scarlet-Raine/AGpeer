@@ -3,6 +3,7 @@
 use crate::config::AppConfig;
 use crate::event::EventBus;
 use agpeer_common::{Backend, SearchBackend, TransferBackend};
+use agpeer_playlist::PlaylistService;
 use agpeer_storage::Database;
 use chrono::{DateTime, Utc};
 use serde_json::json;
@@ -32,6 +33,9 @@ pub struct AppState {
     backend_reload: watch::Sender<u64>,
     transfer_backends: RwLock<HashMap<Backend, Arc<dyn TransferBackend>>>,
     search_backends: RwLock<HashMap<Backend, Arc<dyn SearchBackend>>>,
+    /// Playlist job service. Installed once at startup; absent in unit tests
+    /// that do not need it (the API answers 503 in that case).
+    playlists: RwLock<Option<Arc<PlaylistService>>>,
 }
 
 impl AppState {
@@ -46,7 +50,21 @@ impl AppState {
             backend_reload,
             transfer_backends: RwLock::new(HashMap::new()),
             search_backends: RwLock::new(HashMap::new()),
+            playlists: RwLock::new(None),
         })
+    }
+
+    /// Install the playlist job service (startup, once).
+    pub fn set_playlists(&self, service: Arc<PlaylistService>) {
+        *self.playlists.write().unwrap_or_else(|e| e.into_inner()) = Some(service);
+    }
+
+    /// The playlist job service, when the feature is wired up.
+    pub fn playlists(&self) -> Option<Arc<PlaylistService>> {
+        self.playlists
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Subscribe to backend-reload generation changes.

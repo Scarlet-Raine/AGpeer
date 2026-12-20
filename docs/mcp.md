@@ -422,7 +422,82 @@ configured in the TOML file, not here.
 ```
 
 Useful keys: `hook_search.enabled`, `hook_search.domains`,
-`hook_search.sites` — see [api.md](api.md#settings) for their semantics.
+`hook_search.sites`, `playlist.enabled`, `playlist.format`,
+`playlist.destination` — see [api.md](api.md#settings) for their semantics and
+[playlists.md](playlists.md) for the full playlist key list.
+
+### Playlist downloads
+
+| Tool | Arguments | Effect |
+|---|---|---|
+| `preview_playlist` | `{source, kind?, options?}` | Resolve a source into tracks without creating a job (`note` in the reply means the source limited the listing, e.g. a Spotify playlist beyond the public embed). |
+| `create_playlist` | `{source, kind?, name?, start?, options?}` | Create a playlist job (with `start:true` it begins downloading). |
+| `list_playlists` | none | List jobs with their per-track status. |
+| `get_playlist` | `{id}` | One job, including candidates and scores. |
+| `start_playlist` | `{id}` | Start or resume the job. |
+| `stop_playlist` | `{id}` | Stop scheduling new tracks. |
+| `retry_playlist` | `{id, track_index?, mode?}` | Requeue failed tracks (all, or one) and start; `mode:"highest"` drops the format filter for them and takes the best quality on offer. |
+| `delete_playlist` | `{id}` | Remove the job record; files are never deleted. |
+| `list_peer_timeouts` | none | Peers currently skipped after repeated failures, with the time left on each timeout. |
+| `clear_peer_timeouts` | none | Forget every peer timeout (all peers eligible again). |
+
+`options.folder_mode` picks the library layout (`playlist`, the default: one
+folder per job named after the playlist; or `artist`).
+
+`kind` accepts `auto` (default), `text`, `file`, `url` or `spotify`; a
+`open.spotify.com` playlist/album/track link is listed by agpeer itself from the
+public embed payload, with no credentials and no resolver command.
+
+`source` is a playlist link, a pasted `Artist,Title` / `Artist - Title` list, or
+a path to a list file. `options` carries the filter (`format`, `format_strict`,
+`length_tolerance_secs`, `concurrent_downloads`, `search_timeout_secs`,
+`min_score`, `title_scrub_regex`, `destination`, `max_peer_retries`,
+`track_timeout_secs`); anything omitted keeps the configured default.
+
+```jsonc
+{"name":"create_playlist","arguments":{
+  "source":"https://www.youtube.com/playlist?list=...",
+  "name":"eurobeat",
+  "start":true,
+  "options":{"format":"flac","format_strict":true,"length_tolerance_secs":10}
+}}
+// → { "id":"7b1...", "state":"running", "tracks":[ {"index":0,"artist":"...",
+//     "title":"...","state":"pending","candidates":[],"updated_at":"..."} ] }
+```
+
+A job's tracks move `pending → searching → matched → downloading →
+completed|failed` (`playlist.auto_retry` means it is waiting out a peer timeout
+before retrying its failed tracks); poll `get_playlist` (every ~4 s) and report `completed` and
+`failed` counts, plus the `error` text of failed tracks verbatim. Failed tracks
+name their reason (`no flac match found (312 results, 4 passed the filters)`; a
+track retried with `mode:"highest"` says `no match found in any format`),
+and `candidates` shows what was considered, so "nothing matched" is diagnosable
+without another search.
+
+Recipe: pull a playlist end to end
+
+1. `status` — confirm soulseek shows `transfer_available:true`.
+2. `preview_playlist` `{source}` — show the user the tracks before downloading.
+3. `create_playlist` `{source, start:true, options:{format:"flac"}}`.
+4. Poll `get_playlist` `{id}` every ~4 s until `state` is terminal
+   (`completed|partial|failed|stopped`); report progress on state changes only.
+5. On `partial`/`failed`, call `retry_playlist` `{id}` for the failed tracks, or
+   `{id, track_index}` for one of them. When the reason is a format filter that
+   the network cannot satisfy (`no flac match found`), ask the user before
+   lowering it: `retry_playlist` `{id, mode:"highest"}` retries those tracks
+   without the format requirement and takes the highest-quality file available
+   (lossless first, then the highest bitrate), whatever its extension.
+   A job that failed its tracks against one peer does not need that call: agpeer
+   puts the peer on a timeout, retries the tracks once the timeout is up, and
+   reports `playlist.peer.timed_out` / `playlist.auto_retry` on the stream.
+   `list_peer_timeouts` shows who is being skipped; `clear_peer_timeouts` drops
+   the timeouts when the user says a peer is back.
+6. `stop_playlist` leaves in-flight downloads running; `delete_playlist` removes
+   only the job record. Nothing is ever deleted without the user asking.
+
+`playlist.enabled` (settings) must be true and a Soulseek backend registered, or
+the tools answer 400/503. See [playlists.md](playlists.md) for the matching
+rules and the resolver-command contract.
 
 ## Recipe: pull a song end to end
 

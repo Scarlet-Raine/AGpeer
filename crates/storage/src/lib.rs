@@ -6,6 +6,7 @@
 mod backend_state;
 mod event;
 mod jobs;
+mod playlist;
 mod search;
 mod settings;
 mod transfer;
@@ -13,6 +14,7 @@ mod transfer;
 pub use backend_state::BackendStateStore;
 pub use event::{Event, EventStore};
 pub use jobs::{JobRow, JobStore};
+pub use playlist::{PlaylistRow, PlaylistStore, PlaylistTrackRow};
 pub use search::{SearchRow, SearchStore};
 pub use settings::SettingsStore;
 pub use transfer::{TransferFileRow, TransferRow, TransferStore};

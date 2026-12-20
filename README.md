@@ -22,6 +22,11 @@ content.
   restart/resume persistence.
 - **Soulseek** — search with incremental results, file and folder
   downloads, queue position and progress — via the native `rustsoseek` client.
+- **Playlist downloads** — give it a playlist link, a pasted track list, or a
+  CSV file and it matches every track against Soulseek (FLAC-only by default,
+  length tolerance, scored candidates), downloads the best peer file per track,
+  retries other peers on failure, and reports per-track state over the API/UI.
+  See [docs/playlists.md](docs/playlists.md).
 - **Built-in magnet search** — generic engine search scoped to your configured
   domains plus optional per-site templates; fully domain-neutral, zero
   external files. A user script can override it.
@@ -233,6 +238,7 @@ See [docs/security.md](docs/security.md) for the full model.
 - [docs/api.md](docs/api.md) — REST API reference
 - [docs/job-model.md](docs/job-model.md) — normalized transfer model
 - [docs/postprocessing.md](docs/postprocessing.md) — post-processing pipeline
+- [docs/playlists.md](docs/playlists.md) — playlist downloads (link/list → matched Soulseek files)
 - [docs/security.md](docs/security.md) — security model
 - [docs/mcp.md](docs/mcp.md) — MCP server for coding agents
 - [docs/mcp-debug.md](docs/mcp-debug.md) — debugging MCP server (logs/code/git)

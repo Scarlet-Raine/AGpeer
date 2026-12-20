@@ -86,6 +86,10 @@ their `Cargo.toml` metadata and resolved via `Cargo.lock`.
   distributed search). Embedded behind the shared backend traits.
 - **License:** Apache-2.0.
 - **Source:** https://github.com/Scarlet-Raine/RustSoSeek
+  (pinned at tag `v0.2.1`; `Cargo.toml` carries the tag, `Cargo.lock` the exact
+  revision).
+- **Not enabled:** the client's sharing/upload core. agpeer constructs it with
+  an empty share list, so nothing is shared until a user configures it.
 
 `rustsoseek` is a clean-room implementation written from the public Soulseek
 protocol documentation only; it contains no code translated or copied from

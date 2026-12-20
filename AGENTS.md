@@ -37,6 +37,7 @@ Use this routing table:
 | REST, auth, SSE, OpenAPI | `docs/api.md` | `crates/api` |
 | Torrent behavior | `crates/torrent/SPIKE.md` when relevant | `crates/torrent` |
 | Magnet search | `plan-one-binary.md`, `docs/security.md` | `crates/hook` |
+| Playlist downloads (link/list → matched Soulseek files) | `docs/playlists.md` | `crates/playlist` |
 | Soulseek | `fresh-workspace/SOULSEEK_REWRITE.md` | `crates/soulseek`, `rustsoseek` |
 | Soulseek download interop | `fresh-workspace/RUSTSOSEek_DOWNLOAD_INTEROP.md` (handoff: fix status, PR #1, open work) | `rustsoseek`, `crates/soulseek` |
 | Post-processing/file safety | `docs/postprocessing.md`, `docs/security.md` | `crates/postprocess`, `crates/jobs` |
@@ -70,6 +71,8 @@ This is an implemented Rust workspace, not a phase-zero skeleton:
   (login, search, download, distributed search), maintained at
   https://github.com/Scarlet-Raine/RustSoSeek.
 - `crates/jobs` and `crates/postprocess` own observable post-processing jobs.
+- `crates/playlist` resolves playlist sources (link, pasted list, file) into
+  track lists and drives matched Soulseek downloads as observable jobs.
 - `crates/mcp` is a thin MCP-to-REST client for operating agpeer.
 - `crates/debug-mcp` is a bounded, read-only source/log/Git inspection MCP.
 - `apps/desktop` is a Tauri 2 + React/TypeScript client of the REST API. Its

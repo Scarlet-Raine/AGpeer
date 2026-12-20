@@ -28,6 +28,7 @@ token
 data/
 downloads/
 .tmp/
+tmp/
 tmp-extract/
 
 # slskd sidecar runtime (config, database, logs) and bundled binaries
